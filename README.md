@@ -58,11 +58,27 @@ libmihomo_core.so (mihomo v1.19.36 + gVisor TUN)
             └── widget/                # 2×2 / 2×4 桌面服务卡片页面
 ```
 
-## 从源码构建
+## 快速安装
+
+### 方式一：使用 auto-installer 直接安装未签名包（推荐，免配开发环境）
+
+1. 前往 [Releases](https://github.com/YasinTian/Mihu/releases) 下载 `Mihu-v1.0.0-unsigned.hap`（兼容 HarmonyOS 5.0+ / `5.0.0(12)` 及以上）。
+2. 手机开启 **开发者模式** 与 **USB 调试 / 无线调试**，使用 [auto-installer（小白调试助手）](https://github.com/likuai2010/auto-installer) 连接设备。
+3. 将 `Mihu-v1.0.0-unsigned.hap` 拖入工具，按提示登录自己的华为开发者账号自动完成重签名与安装。
+
+> Mihu 仅申请了 `INTERNET`、`GET_NETWORK_INFO`、`KEEP_BACKGROUND_RUNNING` 三项普通权限，且运行时动态读取包名，重签名后 VPN、应用分流与桌面服务卡片均可正常使用。
+
+### 方式二：使用预编译内核 + DevEco Studio（免配 Go 环境）
+
+1. 前往 [Releases](https://github.com/YasinTian/Mihu/releases) 下载 `libmihomo_core-arm64-v8a.so`。
+2. 重命名为 `libmihomo_core.so` 并放入 `entry/libs/arm64-v8a/libmihomo_core.so`。
+3. 使用 DevEco Studio 打开项目，自动签名后一键运行到真机。
+
+### 方式三：100% 从源码构建
 
 ### 环境要求
 
-- **DevEco Studio**（HarmonyOS NEXT SDK API 26+，自带 OpenHarmony NDK 与 `hvigorw` / `ohpm` / `hdc`）
+- **DevEco Studio**（兼容 HarmonyOS 5.0+ / `5.0.0(12)`，目标编译 SDK 26+，自带 OpenHarmony NDK 与 `hvigorw` / `ohpm` / `hdc`）
 - **Go 1.26+** 及支持 `GOOS=openharmony` 的 Go 工具链（如 [`ohos-go`](https://github.com/star4277/ohos-go)）
 
 ### 1. 编译 Go 内核并运行单测

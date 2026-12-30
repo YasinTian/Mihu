@@ -2,6 +2,12 @@
 
 100% 开源可控的 **HarmonyOS NEXT** 原生网络代理客户端，基于官方 [`mihomo`](https://github.com/MetaCubeX/mihomo)（`v1.19.36`）内核从源码自编译构建。
 
+## 界面预览
+
+| 主控 | 节点与订阅 | 活动监控 | 应用分流 | 桌面卡片 |
+| :---: | :---: | :---: | :---: | :---: |
+| <img src="docs/screenshots/home.jpg" width="180" alt="主控" /> | <img src="docs/screenshots/nodes.jpg" width="180" alt="节点与订阅" /> | <img src="docs/screenshots/monitor.jpg" width="180" alt="活动监控" /> | <img src="docs/screenshots/appsplit.jpg" width="180" alt="应用分流" /> | <img src="docs/screenshots/widget.jpg" width="180" alt="桌面卡片" /> |
+
 ## 核心特性
 
 - **100% 开源可控内核**：使用支持 OpenHarmony 的 Go 工具链从官方 `github.com/metacubex/mihomo` 源码交叉编译 `arm64-v8a` `libmihomo_core.so`，经轻量化 C++ NAPI（`libmihu_napi.so`）桥接 `VpnExtensionAbility` 与 gVisor TUN。

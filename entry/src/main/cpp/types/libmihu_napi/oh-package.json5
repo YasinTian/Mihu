@@ -1,0 +1,4 @@
+{
+  "name": "libmihu_napi.so",
+  "types": "./Index.d.ts"
+}

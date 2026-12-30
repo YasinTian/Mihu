@@ -1,0 +1,11 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Mihu HarmonyOS NEXT entry module",
+  "main": "",
+  "author": "",
+  "license": "",
+  "dependencies": {
+    "libmihu_napi.so": "file:./src/main/cpp/types/libmihu_napi"
+  }
+}

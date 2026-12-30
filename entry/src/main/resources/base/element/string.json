@@ -1,0 +1,36 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Mihu mihomo proxy client"
+    },
+    {
+      "name": "EntryAbility_desc",
+      "value": "Mihu"
+    },
+    {
+      "name": "EntryAbility_label",
+      "value": "Mihu"
+    },
+    {
+      "name": "widget_display_name",
+      "value": "Mihu 快捷开关"
+    },
+    {
+      "name": "widget_desc",
+      "value": "桌面查看连接状态、当前节点并一键开关 VPN"
+    },
+    {
+      "name": "widget_small_display_name",
+      "value": "Mihu 迷你开关"
+    },
+    {
+      "name": "widget_small_desc",
+      "value": "2×2 紧凑卡片，查看连接状态并一键开关 VPN"
+    },
+    {
+      "name": "form_ability_desc",
+      "value": "Mihu 桌面服务卡片"
+    }
+  ]
+}

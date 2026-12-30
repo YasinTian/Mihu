@@ -1,0 +1,30 @@
+# Signing & IDE secrets (never commit)
+.sign/
+local.properties
+*.p12
+*.p7b
+*.cer
+*.csr
+
+# Build & Hvigor caches
+build/
+entry/build/
+.hvigor/
+.idea/
+.cxx/
+entry/.cxx/
+oh_modules/
+entry/oh_modules/
+*.hap
+*.app
+*.hsp
+*.har
+
+# Built Go shared library (rebuilt via core/build_ohos.sh)
+entry/libs/arm64-v8a/libmihomo_core.so
+entry/libs/x86_64/libmihomo_core.so
+
+# OS & IDE clang configs
+.DS_Store
+.clangd
+.clang-tidy

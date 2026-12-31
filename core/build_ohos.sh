@@ -52,7 +52,8 @@ echo "Building libmihomo_core.so for $ABI_DIR ($TARGET)..."
 cd "$SCRIPT_DIR"
 "$OHOS_GO_ROOT/bin/go" build \
   -buildmode=c-shared \
-  -tags "with_gvisor" \
+  -trimpath \
+  -tags "with_gvisor,no_easytier,no_zerotier,no_tailscale,no_naive" \
   -ldflags "-s -w" \
   -o "$OUT_DIR/libmihomo_core.so" \
   .

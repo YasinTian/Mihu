@@ -1,4 +1,7 @@
+import { promptAction } from '@kit.ArkUI';
+import { pasteboard } from '@kit.BasicServicesKit';
 import { ConnectionItem, formatBytes, formatSpeed, LogEntry, TrafficSnapshot } from '../model/Models';
+import { DiagLogger, DiagLogItem } from '../service/DiagLogger';
 import { PaperPalette } from '../theme/PaperTheme';
 
 @Component
@@ -9,6 +12,7 @@ export struct ConnectionsTab {
   @Prop logs: LogEntry[];
   @Prop traffic: TrafficSnapshot;
   @Prop bottomAvoidVp: number = 0;
+  @Prop filesDir: string = '';
 
   onCloseConnection: (id: string) => void = () => {};
   onCloseAll: () => void = () => {};
@@ -16,9 +20,11 @@ export struct ConnectionsTab {
   onBack: () => void = () => {};
   onQuickAddRule: (target: string, isIp: boolean, policy: string) => void = () => {};
 
-  @State subTab: number = 0; // 0: connections, 1: logs
+  @State subTab: number = 0; // 0: connections, 1: logs, 2: diag
   @State searchText: string = '';
   @State logLevelFilter: string = 'all';
+  @State diagItems: DiagLogItem[] = [];
+  @State diagSizeBytes: number = 0;
   @State showActionModal: boolean = false;
   @State actionConnId: string = '';
   @State actionTarget: string = '';
@@ -94,6 +100,41 @@ export struct ConnectionsTab {
     return this.pal.ink2;
   }
 
+  aboutToAppear(): void {
+    this.refreshDiagLogs();
+  }
+
+  private refreshDiagLogs(): void {
+    if (!this.filesDir) {
+      this.diagItems = [];
+      this.diagSizeBytes = 0;
+      return;
+    }
+    this.diagItems = DiagLogger.readRecentLines(this.filesDir, 250);
+    this.diagSizeBytes = DiagLogger.getLogFileSize(this.filesDir);
+  }
+
+  private copyDiagLogs(): void {
+    const text = DiagLogger.readRawText(this.filesDir, 300);
+    if (!text) {
+      promptAction.showToast({ message: '暂无可复制的诊断日志' });
+      return;
+    }
+    try {
+      const data = pasteboard.createData(pasteboard.MIMETYPE_TEXT_PLAIN, text);
+      pasteboard.getSystemPasteboard().setDataSync(data);
+      promptAction.showToast({ message: '已复制诊断日志' });
+    } catch {
+      promptAction.showToast({ message: '复制失败' });
+    }
+  }
+
+  private clearDiagLogs(): void {
+    DiagLogger.clearLogs(this.filesDir);
+    this.refreshDiagLogs();
+    promptAction.showToast({ message: '已清空诊断日志' });
+  }
+
   build() {
     Stack() {
       Column({ space: 12 }) {
@@ -134,12 +175,24 @@ export struct ConnectionsTab {
             .fontSize(12)
             .fontWeight(this.subTab === 1 ? FontWeight.Medium : FontWeight.Normal)
             .fontColor(this.subTab === 1 ? this.pal.ink : this.pal.mute)
-            .padding({ left: 12, right: 12, top: 6, bottom: 6 })
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
             .backgroundColor(this.subTab === 1 ? this.pal.card : Color.Transparent)
             .borderRadius(8)
             .onClick(() => {
               this.subTab = 1;
               this.onRefresh();
+            })
+
+          Text('诊断')
+            .fontSize(12)
+            .fontWeight(this.subTab === 2 ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.subTab === 2 ? this.pal.ink : this.pal.mute)
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .backgroundColor(this.subTab === 2 ? this.pal.card : Color.Transparent)
+            .borderRadius(8)
+            .onClick(() => {
+              this.subTab = 2;
+              this.refreshDiagLogs();
             })
         }
         .padding(3)
@@ -150,8 +203,82 @@ export struct ConnectionsTab {
       .width('100%')
       .padding({ left: 16, right: 16, top: 12 })
 
-      if (!this.isConnected) {
-        Column({ space: 8 }) {
+      if (this.subTab === 2) {
+        // Persistent Diagnostic Logs view (available even when VPN is disconnected)
+        Row({ space: 8 }) {
+          Text(`共 ${this.diagItems.length} 条 · ${formatBytes(this.diagSizeBytes)}`)
+            .fontSize(12)
+            .fontColor(this.pal.ink2)
+            .layoutWeight(1)
+
+          Text('刷新')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.pal.ink)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .backgroundColor(this.pal.card)
+            .borderRadius(8)
+            .border({ width: 1, color: this.pal.hair })
+            .onClick(() => { this.refreshDiagLogs(); })
+
+          Text('复制')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.pal.ink)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .backgroundColor(this.pal.card)
+            .borderRadius(8)
+            .border({ width: 1, color: this.pal.hair })
+            .onClick(() => { this.copyDiagLogs(); })
+
+          Text('清空')
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.pal.signal)
+            .padding({ left: 10, right: 10, top: 5, bottom: 5 })
+            .backgroundColor(this.pal.card)
+            .borderRadius(8)
+            .border({ width: 1, color: this.pal.hair })
+            .onClick(() => { this.clearDiagLogs(); })
+        }
+        .width('100%')
+        .padding({ left: 16, right: 16 })
+
+        if (this.diagItems.length === 0) {
+          Column({ space: 8 }) {
+            Text('暂无持久化诊断记录')
+              .fontSize(14)
+              .fontColor(this.pal.mute)
+            Text('VPN 启动、异常断连、内存心跳与核心报错会自动落盘记录在此，便于断开后回溯排查。')
+              .fontSize(12)
+              .fontColor(this.pal.mute)
+              .textAlign(TextAlign.Center)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .padding(32)
+          .justifyContent(FlexAlign.Center)
+        } else {
+          List({ space: 6 }) {
+            ForEach(this.diagItems.slice().reverse(), (item: DiagLogItem) => {
+              ListItem() {
+                Text(item.raw)
+                  .fontSize(11)
+                  .fontColor(this.getLogColor(item.level))
+                  .width('100%')
+                  .padding(10)
+                  .backgroundColor(this.pal.card)
+                  .borderRadius(10)
+                  .border({ width: 1, color: this.pal.hair })
+              }
+            }, (item: DiagLogItem) => `${item.id}_${item.raw.length}`)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .padding({ left: 16, right: 16, bottom: 12 + this.bottomAvoidVp })
+        }
+      } else if (!this.isConnected) {
+        Column({ space: 12 }) {
           Text('未连接')
             .fontSize(16)
             .fontWeight(FontWeight.Medium)
@@ -160,6 +287,17 @@ export struct ConnectionsTab {
             .fontSize(13)
             .fontColor(this.pal.mute)
             .textAlign(TextAlign.Center)
+          Button('查看诊断记录')
+            .height(36)
+            .fontSize(13)
+            .fontColor(this.pal.ink)
+            .backgroundColor(this.pal.card)
+            .borderRadius(10)
+            .border({ width: 1, color: this.pal.hair })
+            .onClick(() => {
+              this.subTab = 2;
+              this.refreshDiagLogs();
+            })
         }
         .layoutWeight(1)
         .width('100%')

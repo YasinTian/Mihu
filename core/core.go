@@ -72,6 +72,7 @@ type coreManager struct {
 	logs    []logEntry
 	logCbMu sync.RWMutex
 	logCb   func(level int, msg string)
+	diagMu  sync.Mutex
 }
 
 var manager = &coreManager{}
@@ -138,11 +139,51 @@ func (m *coreManager) init(homeDir string) error {
 				if cb != nil {
 					cb(int(ev.LogLevel), ev.Payload)
 				}
+
+				if ev.LogLevel == log.ERROR {
+					m.appendDiagLog("ERROR", ev.Payload)
+				} else if ev.LogLevel == log.WARNING {
+					p := ev.Payload
+					if !strings.Contains(p, "i/o timeout") &&
+						!strings.Contains(p, "context deadline exceeded") &&
+						!strings.Contains(p, "connection reset by peer") &&
+						!strings.Contains(p, "EOF") {
+						m.appendDiagLog("WARN", p)
+					}
+				}
 			}
 		}()
 	})
 
 	return nil
+}
+
+const maxDiagLogBytes int64 = 262144
+
+func (m *coreManager) appendDiagLog(level string, msg string) {
+	if m.homeDir == "" || filepath.Base(m.homeDir) != "mihomo" {
+		return
+	}
+	baseDir := filepath.Dir(m.homeDir)
+	logPath := filepath.Join(baseDir, "mihu_diag.log")
+	backupPath := filepath.Join(baseDir, "mihu_diag.log.1")
+
+	clean := strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(msg), "\r", " "), "\n", " ")
+	line := fmt.Sprintf("%s [%s] [CORE] %s\n", time.Now().Format("2006-01-02 15:04:05"), level, clean)
+
+	m.diagMu.Lock()
+	defer m.diagMu.Unlock()
+
+	if st, err := os.Stat(logPath); err == nil && st.Size() >= maxDiagLogBytes {
+		_ = os.Remove(backupPath)
+		_ = os.Rename(logPath, backupPath)
+	}
+	f, err := os.OpenFile(logPath, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o644)
+	if err != nil {
+		return
+	}
+	_, _ = f.WriteString(line)
+	_ = f.Close()
 }
 
 func (m *coreManager) validateConfig(yamlText string) error {
@@ -236,6 +277,7 @@ func (m *coreManager) start(yamlText string, tunFd int, mtu int, ipv4 string, dn
 					}
 				case <-timer.C:
 					log.Warnln("[SocketHook] protect fd timeout reqId=%d fd=%d addr=%s", reqID, fd, address)
+					m.appendDiagLog("WARN", fmt.Sprintf("protect fd timeout reqId=%d fd=%d addr=%s", reqID, fd, address))
 					ctrlErr = errors.New("protect fd timeout")
 				}
 			})
@@ -287,10 +329,12 @@ func (m *coreManager) start(yamlText string, tunFd int, mtu int, ipv4 string, dn
 		if err != nil {
 			dialer.DefaultSocketHook = nil
 			listener.Cleanup()
+			m.appendDiagLog("ERROR", fmt.Sprintf("start tun failed: %v", err))
 			return fmt.Errorf("start tun: %w", err)
 		}
 		m.tunListener = tunL
 		log.Infoln("[MihuCore] started tunFd=%d mtu=%d mode=%s stack=%s", tunFd, mtu, cfg.General.Mode.String(), stack.String())
+		m.appendDiagLog("INFO", fmt.Sprintf("started tunFd=%d mtu=%d mode=%s stack=%s", tunFd, mtu, cfg.General.Mode.String(), stack.String()))
 	}
 
 	m.running = true
@@ -319,6 +363,7 @@ func (m *coreManager) reloadConfig(yamlText string) error {
 	adapter.UnifiedDelay.Store(true)
 	m.syncGlobalWithPrimary()
 	log.Infoln("[MihuCore] reloaded config mode=%s", cfg.General.Mode.String())
+	m.appendDiagLog("INFO", fmt.Sprintf("reloaded config mode=%s", cfg.General.Mode.String()))
 	return nil
 }
 
@@ -347,6 +392,7 @@ func (m *coreManager) stop() {
 }
 
 func (m *coreManager) stopLocked() {
+	wasRunning := m.running
 	if m.tunListener != nil {
 		_ = m.tunListener.Close()
 		m.tunListener = nil
@@ -361,6 +407,12 @@ func (m *coreManager) stopLocked() {
 	}
 	resolver.ResetConnection()
 	m.running = false
+	if wasRunning {
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		m.appendDiagLog("INFO", fmt.Sprintf("stopped heap=%.1fMB sys=%.1fMB goroutines=%d",
+			float64(ms.HeapAlloc)/1048576.0, float64(ms.Sys)/1048576.0, runtime.NumGoroutine()))
+	}
 }
 
 type proxyNodeDTO struct {

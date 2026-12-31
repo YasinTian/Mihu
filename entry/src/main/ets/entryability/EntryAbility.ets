@@ -2,6 +2,7 @@ import { AbilityConstant, Configuration, ConfigurationConstant, UIAbility, Want 
 import { window } from '@kit.ArkUI';
 import { ThemePreference } from '../model/Models';
 import { ProfileStore } from '../service/ProfileStore';
+import { DiagLogger } from '../service/DiagLogger';
 import { VpnController } from '../vpn/VpnController';
 
 export const STORAGE_SYSTEM_DARK = 'mihu_system_dark';
@@ -40,7 +41,24 @@ export default class EntryAbility extends UIAbility {
     AppStorage.setOrCreate(STORAGE_WIDGET_ACTION_SEQ, 0);
     ProfileStore.getInstance().init(this.context);
     VpnController.getInstance().init(this.context);
+    DiagLogger.info(this.context.filesDir, 'ABILITY', 'EntryAbility onCreate');
     this.captureWidgetAction(want);
+  }
+
+  onForeground(): void {
+    DiagLogger.info(this.context.filesDir, 'ABILITY', 'EntryAbility onForeground');
+  }
+
+  onBackground(): void {
+    DiagLogger.info(this.context.filesDir, 'ABILITY', 'EntryAbility onBackground');
+  }
+
+  onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
+    DiagLogger.warn(this.context.filesDir, 'ABILITY', `EntryAbility onMemoryLevel level=${level}`);
+  }
+
+  onDestroy(): void {
+    DiagLogger.info(this.context.filesDir, 'ABILITY', 'EntryAbility onDestroy');
   }
 
   onNewWant(want: Want, _launchParam: AbilityConstant.LaunchParam): void {

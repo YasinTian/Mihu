@@ -4,7 +4,8 @@ import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import libMihuNapi from 'libmihu_napi.so';
-import { AppSplitConfig, CoreStatusResult, IpcRequest, IpcResponse } from '../model/Models';
+import { AppSplitConfig, CoreStatusResult, IpcRequest, IpcResponse, TrafficSnapshot } from '../model/Models';
+import { DiagLogger, VpnSessionMarker } from '../service/DiagLogger';
 
 const LOG_DOMAIN = 0xFF00;
 const LOG_TAG = 'MihuVpnAbility';
@@ -123,13 +124,30 @@ export default class MihuVpnAbility extends VpnExtensionAbility {
   private sockPath: string = '';
   private errFilePath: string = '';
   private isStartingOrRunning: boolean = false;
+  private heartbeatTimer: number = -1;
+  private heartbeatCount: number = 0;
+  private sessionStartedAt: string = '';
+  private sessionMtu: number = 1400;
+  private sessionIpv6: boolean = false;
 
   onCreate(want: Want): void {
+    const filesDir = this.context.filesDir;
+    const prev = DiagLogger.readSessionMarker(filesDir);
+    if (prev) {
+      DiagLogger.error(
+        filesDir,
+        'VPN',
+        `检测到上次 VPN 异常终止（未经过 onDestroy，疑似被系统强杀/OOM） startedAt=${prev.startedAt} lastHeartbeat=${prev.lastHeartbeat} lastMem=${prev.lastMemMB.toFixed(1)}MB`
+      );
+      DiagLogger.clearSessionMarker(filesDir);
+    }
+    DiagLogger.info(filesDir, 'VPN', 'onCreate');
     this.startFromWant(want);
   }
 
   onRequest(want: Want, startId: number): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, 'MihuVpnAbility onRequest startId=%{public}d', startId);
+    DiagLogger.info(this.context.filesDir, 'VPN', `onRequest startId=${startId} running=${this.isStartingOrRunning}`);
     if (startId === 1 && this.isStartingOrRunning) {
       return;
     }
@@ -180,6 +198,11 @@ export default class MihuVpnAbility extends VpnExtensionAbility {
       );
       const tunFd = await this.vpnConnection.create(vpnCfg);
       hilog.info(LOG_DOMAIN, LOG_TAG, 'Created TUN fd=%{public}d mtu=%{public}d', tunFd, mtu);
+      DiagLogger.info(
+        this.context.filesDir,
+        'VPN',
+        `TUN created fd=${tunFd} mtu=${mtu} ipv6=${ipv6} appSplit=${appSplit.mode}`
+      );
 
       const startRaw = await libMihuNapi.startCore(
         yamlText,
@@ -197,12 +220,69 @@ export default class MihuVpnAbility extends VpnExtensionAbility {
       }
 
       await this.startIpcServer();
+      this.sessionStartedAt = DiagLogger.formatNow();
+      this.sessionMtu = mtu;
+      this.sessionIpv6 = ipv6;
+      const marker: VpnSessionMarker = {
+        startedAt: this.sessionStartedAt,
+        lastHeartbeat: this.sessionStartedAt,
+        lastMemMB: 0,
+        mtu: mtu,
+        ipv6: ipv6
+      };
+      DiagLogger.writeSessionMarker(this.context.filesDir, marker);
+      this.startHeartbeat();
+      DiagLogger.info(this.context.filesDir, 'VPN', 'MihuVpnAbility started and IPC ready');
       hilog.info(LOG_DOMAIN, LOG_TAG, 'MihuVpnAbility started');
     } catch (e) {
       const err = e as Error;
       hilog.error(LOG_DOMAIN, LOG_TAG, 'startFromWant failed: %{public}s', err.message);
+      DiagLogger.error(this.context.filesDir, 'VPN', `startFromWant failed: ${err.message}`);
       this.writeLastError(err.message);
-      await this.shutdown();
+      await this.shutdown('start_failed');
+    }
+  }
+
+  private startHeartbeat(): void {
+    this.stopHeartbeat();
+    this.heartbeatCount = 0;
+    this.heartbeatTimer = setInterval(() => {
+      this.heartbeatCount++;
+      let memMB = 0;
+      let upTotal = 0;
+      let downTotal = 0;
+      try {
+        const raw = libMihuNapi.getTraffic();
+        const t = JSON.parse(raw) as TrafficSnapshot;
+        memMB = Number(((t.memory ?? 0) / 1048576).toFixed(1));
+        upTotal = t.upTotal ?? 0;
+        downTotal = t.downTotal ?? 0;
+      } catch {
+        // Ignore traffic read failure
+      }
+      const now = DiagLogger.formatNow();
+      const marker: VpnSessionMarker = {
+        startedAt: this.sessionStartedAt || now,
+        lastHeartbeat: now,
+        lastMemMB: memMB,
+        mtu: this.sessionMtu,
+        ipv6: this.sessionIpv6
+      };
+      DiagLogger.writeSessionMarker(this.context.filesDir, marker);
+      if (this.heartbeatCount % 5 === 0) {
+        DiagLogger.info(
+          this.context.filesDir,
+          'VPN',
+          `heartbeat uptime=${this.heartbeatCount}m goMem=${memMB.toFixed(1)}MB upTotal=${upTotal} downTotal=${downTotal}`
+        );
+      }
+    }, 60000);
+  }
+
+  private stopHeartbeat(): void {
+    if (this.heartbeatTimer !== -1) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = -1;
     }
   }
 
@@ -308,6 +388,7 @@ export default class MihuVpnAbility extends VpnExtensionAbility {
       libMihuNapi.markProtected(reqId);
     }).catch((err: Error) => {
       hilog.error(LOG_DOMAIN, LOG_TAG, 'protect fd=%{public}d failed after retries: %{public}s', fd, err.message);
+      DiagLogger.warn(this.context.filesDir, 'VPN', `protect fd=${fd} failed: ${err.message}`);
       libMihuNapi.markProtected(reqId);
     });
   }
@@ -437,8 +518,10 @@ export default class MihuVpnAbility extends VpnExtensionAbility {
     }
   }
 
-  private async shutdown(): Promise<void> {
+  private async shutdown(reason: string = 'shutdown'): Promise<void> {
     this.isStartingOrRunning = false;
+    this.stopHeartbeat();
+    DiagLogger.clearSessionMarker(this.context.filesDir);
     try {
       libMihuNapi.stopCore();
     } catch {
@@ -474,10 +557,14 @@ export default class MihuVpnAbility extends VpnExtensionAbility {
       this.vpnConnection = undefined;
     }
     this.cleanupSocketFile();
+    DiagLogger.info(this.context.filesDir, 'VPN', `shutdown done (reason=${reason})`);
   }
 
   onDestroy(): void {
     hilog.info(LOG_DOMAIN, LOG_TAG, 'MihuVpnAbility onDestroy');
-    this.shutdown();
+    DiagLogger.warn(this.context.filesDir, 'VPN', 'onDestroy called');
+    this.stopHeartbeat();
+    DiagLogger.clearSessionMarker(this.context.filesDir);
+    this.shutdown('onDestroy');
   }
 }

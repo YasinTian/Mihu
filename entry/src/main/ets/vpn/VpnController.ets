@@ -5,6 +5,7 @@ import { socket, vpnExtension } from '@kit.NetworkKit';
 import { fileIo } from '@kit.CoreFileKit';
 import { util } from '@kit.ArkTS';
 import libMihuNapi from 'libmihu_napi.so';
+import { DiagLogger } from '../service/DiagLogger';
 import {
   ConnectionsSnapshot,
   CoreStatusResult,
@@ -59,23 +60,30 @@ export class VpnController {
     return this.context?.applicationInfo?.name || 'com.mihu.harmony';
   }
 
+  private getFilesDir(): string {
+    return this.context ? this.context.filesDir : '';
+  }
+
   async startVpn(yamlPath: string, mtu: number, ipv6: boolean): Promise<void> {
     if (!this.context) {
       throw new Error('Context not initialized');
     }
+    DiagLogger.info(this.getFilesDir(), 'UI', `startVpn mtu=${mtu} ipv6=${ipv6}`);
     this.cleanupStaleIpcFiles();
     this.writeLaunchPayload(yamlPath, mtu, ipv6);
     try {
       await vpnExtension.startVpnExtensionAbility(this.buildVpnWant(yamlPath, mtu, ipv6));
       await this.waitAndConnectIpc();
       await this.startBackgroundTask();
+      DiagLogger.info(this.getFilesDir(), 'UI', 'startVpn connected');
     } catch (e) {
+      const err = e as Error;
+      DiagLogger.error(this.getFilesDir(), 'UI', `startVpn failed: ${err.message}`);
       try {
         await this.stopVpn();
       } catch {
         // Ignore cleanup failure
       }
-      const err = e as Error;
       throw err;
     }
   }
@@ -141,6 +149,7 @@ export class VpnController {
 
   async stopVpn(): Promise<void> {
     this.manualStopping = true;
+    DiagLogger.info(this.getFilesDir(), 'UI', 'stopVpn (user requested)');
     try {
       await this.stopBackgroundTask();
       this.disconnectIpc();
@@ -175,9 +184,11 @@ export class VpnController {
       const agentObj: WantAgent = await wantAgent.getWantAgent(wantAgentInfo);
       await backgroundTaskManager.startBackgroundRunning(this.context, ['dataTransfer'], agentObj);
       hilog.info(0xFF00, 'VpnController', 'startBackgroundRunning succeeded');
+      DiagLogger.info(this.getFilesDir(), 'UI', 'startBackgroundRunning(dataTransfer) succeeded');
     } catch (e) {
       const err = e as Error;
       hilog.warn(0xFF00, 'VpnController', 'startBackgroundRunning failed: %{public}s', err.message);
+      DiagLogger.warn(this.getFilesDir(), 'UI', `startBackgroundRunning failed: ${err.message}`);
     }
   }
 
@@ -239,6 +250,16 @@ export class VpnController {
       this.connected = false;
       this.failAllPending('IPC 连接已断开');
       if (wasConnected && !this.manualStopping) {
+        const marker = DiagLogger.readSessionMarker(this.getFilesDir());
+        if (marker) {
+          DiagLogger.error(
+            this.getFilesDir(),
+            'UI',
+            `IPC socket closed unexpectedly while vpn_session still active (likely SIGKILL/OOM, lastHeartbeat=${marker.lastHeartbeat}, lastMem=${marker.lastMemMB.toFixed(1)}MB)`
+          );
+        } else {
+          DiagLogger.warn(this.getFilesDir(), 'UI', 'IPC socket closed unexpectedly (session marker already cleared)');
+        }
         this.stopBackgroundTask();
         if (this.onDisconnectCb) {
           this.onDisconnectCb();
@@ -335,7 +356,9 @@ export class VpnController {
       });
       await Promise.race([this.getTraffic(), timeoutPromise]);
       return true;
-    } catch {
+    } catch (e) {
+      const err = e as Error;
+      DiagLogger.warn(this.getFilesDir(), 'UI', `checkAlive failed: ${err.message}`);
       this.disconnectIpc();
       await this.stopBackgroundTask();
       return false;

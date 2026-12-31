@@ -15,6 +15,7 @@ import {
   TrafficSnapshot
 } from '../model/Models';
 import { ProfileStore } from '../service/ProfileStore';
+import { DiagLogger } from '../service/DiagLogger';
 import { modeToLabel, WidgetBridge, WidgetState } from '../service/WidgetBridge';
 import { VpnController } from '../vpn/VpnController';
 import { getPaperPalette, PaperPalette } from '../theme/PaperTheme';
@@ -84,7 +85,7 @@ struct Index {
     EntryAbility.syncSystemBar(this.getPalette().isDark);
     this.syncWidget();
     VpnController.getInstance().setOnDisconnect(() => {
-      this.handleExternalDisconnect();
+      this.handleExternalDisconnect('ipc_socket_close');
     });
     setTimeout(() => {
       this.consumeWidgetAction();
@@ -100,7 +101,7 @@ struct Index {
     if (this.isConnected) {
       VpnController.getInstance().checkAlive().then((alive: boolean) => {
         if (!alive) {
-          this.handleExternalDisconnect();
+          this.handleExternalDisconnect('onPageShow_checkAlive_false');
         } else {
           this.pollTick();
         }
@@ -108,10 +109,11 @@ struct Index {
     }
   }
 
-  private handleExternalDisconnect(): void {
+  private handleExternalDisconnect(reason: string = 'unknown'): void {
     if (!this.isConnected) {
       return;
     }
+    DiagLogger.warn(ProfileStore.getInstance().getFilesDir(), 'UI', `external disconnect: ${reason}`);
     this.stopPolling();
     this.isConnected = false;
     this.isTestingAll = false;
@@ -338,7 +340,7 @@ struct Index {
     } catch {
       this.consecutivePollErrors++;
       if (!vpn.isConnected() || this.consecutivePollErrors >= 2) {
-        this.handleExternalDisconnect();
+        this.handleExternalDisconnect(!vpn.isConnected() ? 'poll_not_connected' : 'poll_error_x2');
       }
     } finally {
       this.pollInFlight = false;
@@ -611,6 +613,7 @@ struct Index {
           logs: this.logs,
           traffic: this.traffic,
           bottomAvoidVp: this.bottomAvoidVp,
+          filesDir: ProfileStore.getInstance().getFilesDir(),
           onCloseConnection: async (id: string) => {
             await VpnController.getInstance().closeConnection(id);
             await this.pollTick();

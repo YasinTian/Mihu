@@ -1,7 +1,7 @@
 {
   "modelVersion": "26.0.1",
   "name": "mihu",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Mihu HarmonyOS NEXT native mihomo proxy client",
   "main": "",
   "author": "",

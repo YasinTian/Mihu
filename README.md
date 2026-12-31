@@ -62,9 +62,9 @@ libmihomo_core.so (mihomo v1.19.36 + gVisor TUN)
 
 ### 方式一：使用 auto-installer 直接安装未签名包（推荐，免配开发环境）
 
-1. 前往 [Releases](https://github.com/YasinTian/Mihu/releases) 下载 `Mihu-v1.0.0-unsigned.hap`（兼容 HarmonyOS 5.0+ / `5.0.0(12)` 及以上）。
+1. 前往 [Releases](https://github.com/YasinTian/Mihu/releases) 下载最新 Release 中的 `Mihu-vX.Y.Z-unsigned.hap`（兼容 HarmonyOS 5.0+ / `5.0.0(12)` 及以上）。
 2. 手机开启 **开发者模式** 与 **USB 调试 / 无线调试**，使用 [auto-installer（小白调试助手）](https://github.com/likuai2010/auto-installer) 连接设备。
-3. 将 `Mihu-v1.0.0-unsigned.hap` 拖入工具，按提示登录自己的华为开发者账号自动完成重签名与安装。
+3. 将未签名 HAP 拖入工具，按提示登录自己的华为开发者账号自动完成重签名与安装。
 
 > Mihu 仅申请了 `INTERNET`、`GET_NETWORK_INFO`、`KEEP_BACKGROUND_RUNNING` 三项普通权限，且运行时动态读取包名，重签名后 VPN、应用分流与桌面服务卡片均可正常使用。
 

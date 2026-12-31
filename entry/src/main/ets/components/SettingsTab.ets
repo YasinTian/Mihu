@@ -19,13 +19,10 @@ export struct SettingsTab {
   @Prop settings: AppSettings;
   @Prop isConnected: boolean;
   @Prop activeConnCount: number = 0;
-  @Prop customRuleCount: number = 0;
-  @Prop enabledProviderCount: number = 0;
   @Prop appSplitSummary: string = '全部代理';
 
   onUpdateSettings: (next: AppSettings) => void = () => {};
   onOpenMonitor: () => void = () => {};
-  onOpenRules: () => void = () => {};
   onOpenAppSplit: () => void = () => {};
 
   @State testUrlInput: string = '';
@@ -103,31 +100,6 @@ export struct SettingsTab {
         .borderRadius(14)
         .border({ width: 1, color: this.pal.hair })
         .onClick(() => { this.onOpenMonitor(); })
-
-        // Routing Rules entry
-        Row({ space: 10 }) {
-          Column({ space: 3 }) {
-            Text('分流规则')
-              .fontSize(15)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.pal.ink)
-            Text(`${this.customRuleCount} 条自定义 · ${this.enabledProviderCount} 个开源规则集`)
-              .fontSize(11)
-              .fontColor(this.pal.mute)
-          }
-          .alignItems(HorizontalAlign.Start)
-          .layoutWeight(1)
-
-          Text('›')
-            .fontSize(20)
-            .fontColor(this.pal.mute)
-        }
-        .width('100%')
-        .padding(16)
-        .backgroundColor(this.pal.card)
-        .borderRadius(14)
-        .border({ width: 1, color: this.pal.hair })
-        .onClick(() => { this.onOpenRules(); })
 
         // App Split Tunneling entry
         Row({ space: 10 }) {

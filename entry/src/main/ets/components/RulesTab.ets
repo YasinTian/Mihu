@@ -12,10 +12,8 @@ interface OptionDef {
 export struct RulesTab {
   @Prop pal: PaperPalette;
   @Prop rulesConfig: RulesConfig;
-  @Prop bottomAvoidVp: number = 0;
 
   onSaveRules: (next: RulesConfig) => void = () => {};
-  onBack: () => void = () => {};
 
   @State subTab: number = 0; // 0: custom rules, 1: rule providers
 
@@ -205,23 +203,10 @@ export struct RulesTab {
       Column({ space: 12 }) {
         // Header
         Row() {
-          Row({ space: 10 }) {
-            Text('←')
-              .width(34)
-              .height(34)
-              .textAlign(TextAlign.Center)
-              .fontSize(17)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(this.pal.ink)
-              .backgroundColor(this.pal.card)
-              .borderRadius(10)
-              .border({ width: 1, color: this.pal.hair })
-              .onClick(() => { this.onBack(); })
-            Text('分流规则')
-              .fontSize(20)
-              .fontWeight(FontWeight.Bold)
-              .fontColor(this.pal.ink)
-          }
+          Text('分流规则')
+            .fontSize(22)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(this.pal.ink)
           Blank()
           Row({ space: 4 }) {
             Text('自定义')
@@ -386,7 +371,7 @@ export struct RulesTab {
               }
             }
             .width('100%')
-            .padding({ left: 16, right: 16, bottom: 16 + this.bottomAvoidVp })
+            .padding({ left: 16, right: 16, bottom: 16 })
           }
           .layoutWeight(1)
           .width('100%')
@@ -544,7 +529,7 @@ export struct RulesTab {
               }
             }
             .width('100%')
-            .padding({ left: 16, right: 16, bottom: 16 + this.bottomAvoidVp })
+            .padding({ left: 16, right: 16, bottom: 16 })
           }
           .layoutWeight(1)
           .width('100%')

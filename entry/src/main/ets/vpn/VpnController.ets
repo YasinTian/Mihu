@@ -1,5 +1,4 @@
-import { common, Want, wantAgent, WantAgent } from '@kit.AbilityKit';
-import { backgroundTaskManager } from '@kit.BackgroundTasksKit';
+import { common, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { socket, vpnExtension } from '@kit.NetworkKit';
 import { fileIo } from '@kit.CoreFileKit';
@@ -74,7 +73,6 @@ export class VpnController {
     try {
       await vpnExtension.startVpnExtensionAbility(this.buildVpnWant(yamlPath, mtu, ipv6));
       await this.waitAndConnectIpc();
-      await this.startBackgroundTask();
       DiagLogger.info(this.getFilesDir(), 'UI', 'startVpn connected');
     } catch (e) {
       const err = e as Error;
@@ -151,7 +149,6 @@ export class VpnController {
     this.manualStopping = true;
     DiagLogger.info(this.getFilesDir(), 'UI', 'stopVpn (user requested)');
     try {
-      await this.stopBackgroundTask();
       this.disconnectIpc();
       if (!this.context) {
         return;
@@ -162,44 +159,6 @@ export class VpnController {
       });
     } finally {
       this.manualStopping = false;
-    }
-  }
-
-  private async startBackgroundTask(): Promise<void> {
-    if (!this.context) {
-      return;
-    }
-    try {
-      const wantAgentInfo: wantAgent.WantAgentInfo = {
-        wants: [
-          {
-            bundleName: this.getBundleName(),
-            abilityName: 'EntryAbility'
-          }
-        ],
-        actionType: wantAgent.OperationType.START_ABILITY,
-        requestCode: 0,
-        actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
-      };
-      const agentObj: WantAgent = await wantAgent.getWantAgent(wantAgentInfo);
-      await backgroundTaskManager.startBackgroundRunning(this.context, ['dataTransfer'], agentObj);
-      hilog.info(0xFF00, 'VpnController', 'startBackgroundRunning succeeded');
-      DiagLogger.info(this.getFilesDir(), 'UI', 'startBackgroundRunning(dataTransfer) succeeded');
-    } catch (e) {
-      const err = e as Error;
-      hilog.warn(0xFF00, 'VpnController', 'startBackgroundRunning failed: %{public}s', err.message);
-      DiagLogger.warn(this.getFilesDir(), 'UI', `startBackgroundRunning failed: ${err.message}`);
-    }
-  }
-
-  private async stopBackgroundTask(): Promise<void> {
-    if (!this.context) {
-      return;
-    }
-    try {
-      await backgroundTaskManager.stopBackgroundRunning(this.context);
-    } catch {
-      // Ignore if not running
     }
   }
 
@@ -260,7 +219,6 @@ export class VpnController {
         } else {
           DiagLogger.warn(this.getFilesDir(), 'UI', 'IPC socket closed unexpectedly (session marker already cleared)');
         }
-        this.stopBackgroundTask();
         if (this.onDisconnectCb) {
           this.onDisconnectCb();
         }
@@ -344,24 +302,72 @@ export class VpnController {
     return this.connected;
   }
 
+  private async pingIpc(timeoutMs: number): Promise<void> {
+    const timeoutPromise = new Promise<never>((_resolve, reject) => {
+      setTimeout(() => {
+        reject(new Error('IPC health check timeout'));
+      }, timeoutMs);
+    });
+    await Promise.race([this.getTraffic(), timeoutPromise]);
+  }
+
   async checkAlive(): Promise<boolean> {
     if (!this.connected || !this.client) {
       return false;
     }
     try {
-      const timeoutPromise = new Promise<never>((_resolve, reject) => {
-        setTimeout(() => {
-          reject(new Error('IPC health check timeout'));
-        }, 1500);
-      });
-      await Promise.race([this.getTraffic(), timeoutPromise]);
+      await this.pingIpc(2500);
       return true;
     } catch (e) {
       const err = e as Error;
-      DiagLogger.warn(this.getFilesDir(), 'UI', `checkAlive failed: ${err.message}`);
       this.disconnectIpc();
-      await this.stopBackgroundTask();
+      if (this.context) {
+        const sockPath = `${this.context.filesDir}/mihu_ipc.sock`;
+        try {
+          if (fileIo.accessSync(sockPath)) {
+            await this.connectSocket(sockPath);
+            await this.pingIpc(2500);
+            DiagLogger.info(this.getFilesDir(), 'UI', 'IPC socket refreshed on foreground');
+            return true;
+          }
+        } catch {
+          this.disconnectIpc();
+        }
+      }
+      DiagLogger.warn(this.getFilesDir(), 'UI', `checkAlive failed: ${err.message}`);
       return false;
+    }
+  }
+
+  async tryReconnectExisting(): Promise<boolean> {
+    if (!this.context) {
+      return false;
+    }
+    if (this.connected && this.client) {
+      return await this.checkAlive();
+    }
+    const sockPath = `${this.context.filesDir}/mihu_ipc.sock`;
+    try {
+      if (!fileIo.accessSync(sockPath)) {
+        return false;
+      }
+      await this.connectSocket(sockPath);
+      const alive = await this.checkAlive();
+      if (alive) {
+        DiagLogger.info(this.getFilesDir(), 'UI', 'reattached to existing MihuVpnAbility');
+      }
+      return alive;
+    } catch {
+      this.disconnectIpc();
+      return false;
+    }
+  }
+
+  forceLocalGC(): void {
+    try {
+      libMihuNapi.forceGC();
+    } catch {
+      // Ignore
     }
   }
 

@@ -41,6 +41,27 @@
       "supportDimensions": [
         "2*2"
       ]
+    },
+    {
+      "name": "mihu_widget_bar",
+      "displayName": "$string:widget_bar_display_name",
+      "description": "$string:widget_bar_desc",
+      "src": "./ets/widget/pages/MihuWidgetBarCard.ets",
+      "uiSyntax": "arkts",
+      "window": {
+        "designWidth": 720,
+        "autoDesignWidth": true
+      },
+      "colorMode": "auto",
+      "isDynamic": true,
+      "isDefault": false,
+      "updateEnabled": false,
+      "scheduledUpdateTime": "10:30",
+      "updateDuration": 1,
+      "defaultDimension": "1*2",
+      "supportDimensions": [
+        "1*2"
+      ]
     }
   ]
 }

@@ -248,6 +248,13 @@ export default class MihuVpnAbility extends VpnExtensionAbility {
     this.heartbeatCount = 0;
     this.heartbeatTimer = setInterval(() => {
       this.heartbeatCount++;
+      if (this.heartbeatCount % 5 === 0) {
+        try {
+          libMihuNapi.forceGC();
+        } catch {
+          // Ignore
+        }
+      }
       let memMB = 0;
       let upTotal = 0;
       let downTotal = 0;

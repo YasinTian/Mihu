@@ -119,5 +119,14 @@ struct MihuWidgetCard {
     .height('100%')
     .padding(14)
     .backgroundColor(this.getBg())
+    .onClick(() => {
+      postCardAction(this, {
+        action: 'router',
+        abilityName: 'EntryAbility',
+        params: {
+          widgetAction: 'openHome'
+        }
+      });
+    })
   }
 }

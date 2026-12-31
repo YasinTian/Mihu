@@ -27,7 +27,6 @@ import EntryAbility, {
   STORAGE_WIDGET_ACTION_SEQ
 } from '../entryability/EntryAbility';
 import { HomeTab } from '../components/HomeTab';
-import { NodesTab } from '../components/NodesTab';
 import { ConnectionsTab } from '../components/ConnectionsTab';
 import { SettingsTab } from '../components/SettingsTab';
 import { RulesTab } from '../components/RulesTab';
@@ -52,7 +51,6 @@ struct Index {
   @State isConnected: boolean = false;
   @State isConnecting: boolean = false;
   @State isTestingAll: boolean = false;
-  @State uptimeSec: number = 0;
   @State currentMode: string = ProxyModeValue.RULE;
 
   @State settings: AppSettings = ProfileStore.getInstance().getSettings();
@@ -63,19 +61,16 @@ struct Index {
   @State currentProxy: string = '';
   @State nodes: ProxyNodeInfo[] = [];
   @State traffic: TrafficSnapshot = { up: 0, down: 0, upTotal: 0, downTotal: 0, memory: 0 };
-  @State speedHistory: number[] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
   @State connections: ConnectionItem[] = [];
   @State logs: LogEntry[] = [];
 
   private pollTimer: number = -1;
-  private startTimestamp: number = 0;
   private pollInFlight: boolean = false;
-  private tickCount: number = 0;
   private consecutivePollErrors: number = 0;
 
   private readonly tabs: TabItemDef[] = [
-    { index: 0, label: '主控', symbol: $r('sys.symbol.house') },
-    { index: 1, label: '节点', symbol: $r('sys.symbol.list_bullet') },
+    { index: 0, label: '首页', symbol: $r('sys.symbol.house') },
+    { index: 1, label: '规则', symbol: $r('sys.symbol.list_bullet') },
     { index: 2, label: '设置', symbol: $r('sys.symbol.gearshape') }
   ];
 
@@ -87,13 +82,40 @@ struct Index {
     VpnController.getInstance().setOnDisconnect(() => {
       this.handleExternalDisconnect('ipc_socket_close');
     });
-    setTimeout(() => {
-      this.consumeWidgetAction();
-    }, 50);
+    this.initAttachAndWidgetAction();
+  }
+
+  private async initAttachAndWidgetAction(): Promise<void> {
+    await this.tryAttachRunningVpn();
+    this.consumeWidgetAction();
+  }
+
+  private async tryAttachRunningVpn(): Promise<void> {
+    if (this.isConnected || this.isConnecting) {
+      return;
+    }
+    const attached = await VpnController.getInstance().tryReconnectExisting();
+    if (!attached) {
+      return;
+    }
+    this.isConnected = true;
+    await this.refreshRuntimeData();
+    if (this.subPage === 'monitor') {
+      this.startPolling();
+      await this.pollTick();
+    }
+    this.syncWidget();
   }
 
   aboutToDisappear(): void {
     this.stopPolling();
+  }
+
+  onPageHide(): void {
+    this.stopPolling();
+    this.connections = [];
+    this.logs = [];
+    VpnController.getInstance().forceLocalGC();
   }
 
   onPageShow(): void {
@@ -103,9 +125,16 @@ struct Index {
         if (!alive) {
           this.handleExternalDisconnect('onPageShow_checkAlive_false');
         } else {
-          this.pollTick();
+          if (this.subPage === 'monitor') {
+            if (this.pollTimer === -1) {
+              this.startPolling();
+            }
+            this.pollTick();
+          }
         }
       });
+    } else {
+      this.tryAttachRunningVpn();
     }
   }
 
@@ -117,7 +146,6 @@ struct Index {
     this.stopPolling();
     this.isConnected = false;
     this.isTestingAll = false;
-    this.uptimeSec = 0;
     this.connections = [];
     this.logs = [];
     this.traffic = { up: 0, down: 0, upTotal: 0, downTotal: 0, memory: 0 };
@@ -136,9 +164,9 @@ struct Index {
       return;
     }
     AppStorage.setOrCreate(STORAGE_WIDGET_ACTION, '');
-    if (action === 'openNodes') {
+    if (action === 'openHome' || action === 'openNodes') {
       this.subPage = '';
-      this.currentTab = 1;
+      this.currentTab = 0;
     } else if (action === 'toggleVpn') {
       this.subPage = '';
       this.currentTab = 0;
@@ -162,6 +190,9 @@ struct Index {
 
   onBackPress(): boolean {
     if (this.subPage !== '') {
+      if (this.subPage === 'monitor') {
+        this.stopPolling();
+      }
       this.subPage = '';
       return true;
     }
@@ -171,13 +202,9 @@ struct Index {
   private openActivityMonitor(): void {
     this.subPage = 'monitor';
     if (this.isConnected) {
+      this.startPolling();
       this.pollTick();
     }
-  }
-
-  private openRulesPage(): void {
-    this.rulesConfig = ProfileStore.getInstance().getRulesConfig();
-    this.subPage = 'rules';
   }
 
   private openAppSplitPage(): void {
@@ -237,7 +264,6 @@ struct Index {
       this.stopPolling();
       this.isConnected = false;
       this.isTestingAll = false;
-      this.uptimeSec = 0;
       this.connections = [];
       this.traffic = { up: 0, down: 0, upTotal: 0, downTotal: 0, memory: 0 };
       this.loadOfflineNodes();
@@ -262,8 +288,6 @@ struct Index {
       const yamlPath = ProfileStore.getInstance().getProfileYamlPath(active.id);
       await vpn.startVpn(yamlPath, this.settings.mtu, this.settings.ipv6);
       this.isConnected = true;
-      this.startTimestamp = Date.now();
-      this.uptimeSec = 0;
       try {
         await vpn.setMode(this.currentMode);
       } catch {
@@ -278,7 +302,9 @@ struct Index {
         }
       }
       await this.refreshRuntimeData();
-      this.startPolling();
+      if (this.subPage === 'monitor') {
+        this.startPolling();
+      }
       this.syncWidget();
     } catch (e) {
       const err = e as Error;
@@ -291,7 +317,9 @@ struct Index {
 
   private startPolling(): void {
     this.stopPolling();
-    this.tickCount = 0;
+    if (!this.isConnected || this.subPage !== 'monitor') {
+      return;
+    }
     this.pollTimer = setInterval(() => {
       this.pollTick();
     }, 500);
@@ -306,36 +334,21 @@ struct Index {
   }
 
   private async pollTick(): Promise<void> {
-    if (!this.isConnected || this.pollInFlight) {
+    if (!this.isConnected || this.subPage !== 'monitor' || this.pollInFlight) {
       return;
     }
     this.pollInFlight = true;
-    this.tickCount++;
-    this.uptimeSec = Math.floor((Date.now() - this.startTimestamp) / 1000);
     const vpn = VpnController.getInstance();
     try {
-      if (this.subPage === 'monitor') {
-        const pTraffic = vpn.getTraffic();
-        const pConns = vpn.getConnections();
-        const pLogs = vpn.getLogs(150);
-        const t = await pTraffic;
-        const snap: ConnectionsSnapshot = await pConns;
-        const logs = await pLogs;
-        this.traffic = t;
-        this.connections = snap.connections ?? [];
-        this.logs = logs;
-        if (this.tickCount % 2 === 0) {
-          const nextHist = this.speedHistory.slice(1);
-          nextHist.push(t.up + t.down);
-          this.speedHistory = nextHist;
-        }
-      } else if (this.tickCount % 2 === 0) {
-        const t = await vpn.getTraffic();
-        this.traffic = t;
-        const nextHist = this.speedHistory.slice(1);
-        nextHist.push(t.up + t.down);
-        this.speedHistory = nextHist;
-      }
+      const pTraffic = vpn.getTraffic();
+      const pConns = vpn.getConnections();
+      const pLogs = vpn.getLogs(150);
+      const t = await pTraffic;
+      const snap: ConnectionsSnapshot = await pConns;
+      const logs = await pLogs;
+      this.traffic = t;
+      this.connections = snap.connections ?? [];
+      this.logs = logs;
       this.consecutivePollErrors = 0;
     } catch {
       this.consecutivePollErrors++;
@@ -508,17 +521,6 @@ struct Index {
     }
   }
 
-  private getEnabledProviderCount(): number {
-    let count = 0;
-    for (let i = 0; i < this.rulesConfig.ruleProviders.length; i++) {
-      const rp: RuleProviderItem = this.rulesConfig.ruleProviders[i];
-      if (rp.enabled) {
-        count++;
-      }
-    }
-    return count;
-  }
-
   private handleSaveAppSplit(next: AppSplitConfig): void {
     ProfileStore.getInstance().saveAppSplitConfig(next);
     this.appSplitConfig = ProfileStore.getInstance().getAppSplitConfig();
@@ -623,21 +625,13 @@ struct Index {
             await this.pollTick();
           },
           onRefresh: () => { this.pollTick(); },
-          onBack: () => { this.subPage = ''; },
+          onBack: () => {
+            this.stopPolling();
+            this.subPage = '';
+          },
           onQuickAddRule: (target: string, isIp: boolean, policy: string) => {
             this.handleQuickAddRule(target, isIp, policy);
           }
-        })
-          .layoutWeight(1)
-          .width('100%')
-          .padding({ top: this.topAvoidVp })
-      } else if (this.subPage === 'rules') {
-        RulesTab({
-          pal: this.getPalette(),
-          rulesConfig: this.rulesConfig,
-          bottomAvoidVp: this.bottomAvoidVp,
-          onSaveRules: (next: RulesConfig) => { this.handleSaveRules(next); },
-          onBack: () => { this.subPage = ''; }
         })
           .layoutWeight(1)
           .width('100%')
@@ -660,30 +654,16 @@ struct Index {
               pal: this.getPalette(),
               isConnected: this.isConnected,
               isConnecting: this.isConnecting,
-              uptimeSec: this.uptimeSec,
               currentMode: this.currentMode,
-              traffic: this.traffic,
-              speedHistory: this.speedHistory,
-              currentProxy: this.currentProxy,
-              nodes: this.nodes,
-              activeProfile: ProfileStore.getInstance().getActiveProfile(),
-              onToggleVpn: () => { this.toggleVpn(); },
-              onSelectMode: (mode: string) => { this.handleModeChange(mode); },
-              onTestCurrentProxy: () => { this.handleTestDelay(this.currentProxy); },
-              onOpenNodes: () => { this.currentTab = 1; },
-              onOpenProfiles: () => { this.currentTab = 1; },
-              onOpenMonitor: () => { this.openActivityMonitor(); }
-            })
-          } else if (this.currentTab === 1) {
-            NodesTab({
-              pal: this.getPalette(),
-              isConnected: this.isConnected,
               profiles: this.profiles,
               activeProfileId: this.settings.activeProfileId,
               activeGroup: this.activeGroup,
               currentProxy: this.currentProxy,
               nodes: this.nodes,
               isTestingAll: this.isTestingAll,
+              activeProfile: ProfileStore.getInstance().getActiveProfile(),
+              onToggleVpn: () => { this.toggleVpn(); },
+              onSelectMode: (mode: string) => { this.handleModeChange(mode); },
               onMetaChanged: () => {
                 this.reloadLocalState();
                 this.syncWidget();
@@ -720,14 +700,18 @@ struct Index {
                 }
               }
             })
+          } else if (this.currentTab === 1) {
+            RulesTab({
+              pal: this.getPalette(),
+              rulesConfig: this.rulesConfig,
+              onSaveRules: (next: RulesConfig) => { this.handleSaveRules(next); }
+            })
           } else {
             SettingsTab({
               pal: this.getPalette(),
               settings: this.settings,
               isConnected: this.isConnected,
               activeConnCount: this.connections.length,
-              customRuleCount: this.rulesConfig.customRules.length,
-              enabledProviderCount: this.getEnabledProviderCount(),
               appSplitSummary: this.getAppSplitSummary(),
               onUpdateSettings: (next: AppSettings) => {
                 const dnsChanged = this.settings.dnsMode !== next.dnsMode;
@@ -746,7 +730,6 @@ struct Index {
                 }
               },
               onOpenMonitor: () => { this.openActivityMonitor(); },
-              onOpenRules: () => { this.openRulesPage(); },
               onOpenAppSplit: () => { this.openAppSplitPage(); }
             })
           }
@@ -772,12 +755,14 @@ struct Index {
             .justifyContent(FlexAlign.Center)
             .onClick(() => {
               this.currentTab = item.index;
-              if (item.index === 1) {
+              if (item.index === 0) {
                 if (this.isConnected) {
                   this.refreshRuntimeData();
                 } else {
                   this.loadOfflineNodes();
                 }
+              } else if (item.index === 1) {
+                this.rulesConfig = ProfileStore.getInstance().getRulesConfig();
               } else if (item.index === 2 && this.isConnected) {
                 VpnController.getInstance().getConnections().then((snap: ConnectionsSnapshot) => {
                   this.connections = snap.connections ?? [];

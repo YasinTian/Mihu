@@ -29,6 +29,14 @@
       "value": "2×2 紧凑卡片，查看连接状态并一键开关 VPN"
     },
     {
+      "name": "widget_bar_display_name",
+      "value": "Mihu 快捷条"
+    },
+    {
+      "name": "widget_bar_desc",
+      "value": "1×2 细长横条，查看状态并一键开关 VPN"
+    },
+    {
       "name": "form_ability_desc",
       "value": "Mihu 桌面服务卡片"
     }

@@ -4,22 +4,22 @@
 
 ## 界面预览
 
-| 主控 | 节点与订阅 | 活动监控 | 应用分流 | 桌面卡片 |
+| 首页 | 分流规则 | 设置 | 应用分流 | 活动监控 |
 | :---: | :---: | :---: | :---: | :---: |
-| <img src="docs/screenshots/home.jpg" width="180" alt="主控" /> | <img src="docs/screenshots/nodes.jpg" width="180" alt="节点与订阅" /> | <img src="docs/screenshots/monitor.jpg" width="180" alt="活动监控" /> | <img src="docs/screenshots/appsplit.jpg" width="180" alt="应用分流" /> | <img src="docs/screenshots/widget.jpg" width="180" alt="桌面卡片" /> |
+| <img src="docs/screenshots/home.jpg" width="180" alt="首页" /> | <img src="docs/screenshots/rules.jpg" width="180" alt="分流规则" /> | <img src="docs/screenshots/settings.jpg" width="180" alt="设置" /> | <img src="docs/screenshots/appsplit.jpg" width="180" alt="应用分流" /> | <img src="docs/screenshots/monitor.jpg" width="180" alt="活动监控" /> |
 
 ## 核心特性
 
-- **100% 开源可控内核**：使用支持 OpenHarmony 的 Go 工具链从官方 `github.com/metacubex/mihomo` 源码交叉编译 `arm64-v8a` `libmihomo_core.so`，经轻量化 C++ NAPI（`libmihu_napi.so`）桥接 `VpnExtensionAbility` 与 gVisor TUN。
-- **完整协议与订阅管理**：支持 `vless://`、`vmess://`（兼容 V2RayN、Xray、Shadowrocket 格式）、`trojan://`、`ss://`、`hy2://`、`tuic://`、Clash/V2Ray 订阅链接与本地 YAML 导入；配置与节点采用折叠合并页设计，连接前即可浏览/切换订阅、预选节点并开启 `unified-delay` 统一延迟离线测速。
+- **100% 开源可控内核与轻量化打包**：使用支持 OpenHarmony 的 Go 工具链从官方 `github.com/metacubex/mihomo` 源码交叉编译 `arm64-v8a` `libmihomo_core.so`（裁剪冷门组网模块并开启 `compressNativeLibs`，安装包约 19 MB），经轻量化 C++ NAPI（`libmihu_napi.so`）桥接 `VpnExtensionAbility` 与 gVisor TUN。
+- **首页一体化管理**：连接开关、代理模式切换与节点/订阅折叠列表同页展示；支持 `vless://`、`vmess://`（兼容 V2RayN、Xray、Shadowrocket 格式）、`trojan://`、`ss://`、`hy2://`、`tuic://`、Clash/V2Ray 订阅链接与本地 YAML 导入，连接前即可浏览/切换订阅、预选节点并开启 `unified-delay` 统一延迟离线测速。
 - **规则 / 全局 / 直连与双模 DNS**：
   - 默认启用 **真实 IP（`redir-host`）模式** 与 `direct-nameserver`（`223.5.5.5` / `119.29.29.29`），避免缓存 IP 的游戏、银行、IM 等应用连接异常；同时支持在设置中一键切换为 **Fake-IP** 模式（内置 `fake-ip-filter`）。
   - 国内 `cncidr` 规则集支持按解析后的真实 IP 自动直连，未收录域名也可准确分流。
-- **自定义分流与可替换开源规则集**：支持高优自定义规则（`DOMAIN-SUFFIX`、`DOMAIN`、`DOMAIN-KEYWORD`、`IP-CIDR`），支持自由替换远程 `rule-provider` 地址（内置 Loyalsoldier / MetaCubeX 预设），支持连接中热重载生效。
-- **活动监控与快捷分流**：实时查看活跃连接、速率统计与内核日志；连接列表直观标注 `直连` / `代理` / `拦截` 状态，长按连接卡片可一键加入直连/代理/拦截规则或断开连接。
+- **独立规则页与可替换开源规则集**：一级「规则」页支持高优自定义规则（`DOMAIN-SUFFIX`、`DOMAIN`、`DOMAIN-KEYWORD`、`IP-CIDR`）、自由替换远程 `rule-provider` 地址（内置 Loyalsoldier / MetaCubeX 预设）与热重载即时生效。
+- **活动监控与持久化诊断日志**：内置 `连接 / 日志 / 诊断` 三标签；连接列表直观标注 `直连` / `代理` / `拦截` 并支持长按一键加规则或断连；诊断日志支持 256 KB 自动轮转落盘、异常退出检测、断连后回溯查看与一键复制。
 - **应用分流（Split Tunneling）**：基于 `vpnExtension.VpnConfig` 原生 `blockedApplications` / `trustedApplications`，支持全部代理、绕过已选应用、仅代理已选应用三种模式。
-- **桌面服务卡片**：提供 2×2 / 2×4 桌面快捷卡片，支持一键开关 VPN 并实时同步连接状态、当前模式与选中节点。
-- **沉浸式外观与状态同步**：支持跟随系统 / 浅色 / 深色三种外观，全面屏状态栏与手势条沉浸式拉通，并支持系统侧断开 VPN 后的状态自动同步。
+- **桌面服务卡片**：提供 **`1×2` / `2×2` / `2×4`** 三种尺寸桌面快捷卡片，一键开关 VPN、跳转首页或节点选择，并实时同步状态。
+- **低内存保活与状态同步**：内置 Go 内存软上限与空闲内存归还、后台零轮询、冷启动自动附着运行中的 VPN 服务，以及跟随系统 / 浅色 / 深色沉浸式界面。
 
 ## 系统架构
 
@@ -47,15 +47,15 @@ libmihomo_core.so (mihomo v1.19.36 + gVisor TUN)
     └── src/main/
         ├── cpp/                       # C++ NAPI 包装 (libmihu_napi.so)
         └── ets/
-            ├── components/            # 主控、节点/配置、设置、活动监控、分流规则、应用分流
+            ├── components/            # 首页(含节点与订阅)、分流规则、设置、活动监控、应用分流
             ├── entryability/          # 窗口沉浸式适配与卡片拉起路由
             ├── formability/           # 桌面卡片生命周期管理 (MihuFormAbility)
             ├── model/                 # 数据模型与状态定义
             ├── pages/                 # 主页面与状态协调 (Index.ets)
-            ├── service/               # 配置存储、规则集预设与卡片桥接
+            ├── service/               # 配置存储、规则集预设、诊断日志与卡片桥接
             ├── theme/                 # 浅色 / 深色主题调色板
             ├── vpn/                   # VpnExtensionAbility 与 VPN 控制器
-            └── widget/                # 2×2 / 2×4 桌面服务卡片页面
+            └── widget/                # 1×2 / 2×2 / 2×4 桌面服务卡片页面
 ```
 
 ## 快速安装
@@ -84,7 +84,7 @@ libmihomo_core.so (mihomo v1.19.36 + gVisor TUN)
 ### 1. 编译 Go 内核并运行单测
 
 ```bash
-cd core && go test -v ./... && cd ..
+cd core && go test -tags "with_gvisor,no_easytier,no_zerotier,no_tailscale,no_naive" -v ./... && cd ..
 export OHOS_GO_ROOT="$HOME/.local/share/ohos-go"
 ./core/build_ohos.sh arm64
 ```

@@ -55,6 +55,7 @@ export default class EntryAbility extends UIAbility {
 
   onMemoryLevel(level: AbilityConstant.MemoryLevel): void {
     DiagLogger.warn(this.context.filesDir, 'ABILITY', `EntryAbility onMemoryLevel level=${level}`);
+    VpnController.getInstance().forceLocalGC();
   }
 
   onDestroy(): void {

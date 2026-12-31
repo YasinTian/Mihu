@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,6 +103,14 @@ func (m *coreManager) setLogCallback(fn func(level int, msg string)) {
 	m.logCbMu.Unlock()
 }
 
+func localNow() time.Time {
+	now := time.Now()
+	if _, off := now.Zone(); off == 0 {
+		return now.In(time.FixedZone("CST", 8*3600))
+	}
+	return now
+}
+
 func (m *coreManager) init(homeDir string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -115,6 +124,14 @@ func (m *coreManager) init(homeDir string) error {
 	m.homeDir = homeDir
 	constant.SetHomeDir(homeDir)
 
+	if filepath.Base(homeDir) == "mihomo" {
+		debug.SetGCPercent(30)
+		debug.SetMemoryLimit(32 << 20)
+	} else {
+		debug.SetGCPercent(20)
+		debug.SetMemoryLimit(16 << 20)
+	}
+
 	m.logOnce.Do(func() {
 		sub := log.Subscribe()
 		go func() {
@@ -127,7 +144,7 @@ func (m *coreManager) init(homeDir string) error {
 				}
 				m.logs = append(m.logs, logEntry{
 					ID:      m.logSeq,
-					Time:    time.Now().Format("15:04:05"),
+					Time:    localNow().Format("15:04:05"),
 					Level:   ev.LogLevel.String(),
 					Payload: ev.Payload,
 				})
@@ -147,6 +164,7 @@ func (m *coreManager) init(homeDir string) error {
 					if !strings.Contains(p, "i/o timeout") &&
 						!strings.Contains(p, "context deadline exceeded") &&
 						!strings.Contains(p, "connection reset by peer") &&
+						!strings.Contains(p, "network is unreachable") &&
 						!strings.Contains(p, "EOF") {
 						m.appendDiagLog("WARN", p)
 					}
@@ -169,7 +187,7 @@ func (m *coreManager) appendDiagLog(level string, msg string) {
 	backupPath := filepath.Join(baseDir, "mihu_diag.log.1")
 
 	clean := strings.ReplaceAll(strings.ReplaceAll(strings.TrimSpace(msg), "\r", " "), "\n", " ")
-	line := fmt.Sprintf("%s [%s] [CORE] %s\n", time.Now().Format("2006-01-02 15:04:05"), level, clean)
+	line := fmt.Sprintf("%s [%s] [CORE] %s\n", localNow().Format("2006-01-02 15:04:05"), level, clean)
 
 	m.diagMu.Lock()
 	defer m.diagMu.Unlock()
@@ -1065,12 +1083,18 @@ type trafficDTO struct {
 func (m *coreManager) getTrafficJSON() string {
 	up, down := statistic.DefaultManager.Now()
 	snap := statistic.DefaultManager.Snapshot()
+	mem := snap.Memory
+	if mem == 0 {
+		var ms runtime.MemStats
+		runtime.ReadMemStats(&ms)
+		mem = ms.HeapAlloc
+	}
 	dto := trafficDTO{
 		Up:        up,
 		Down:      down,
 		UpTotal:   snap.UploadTotal,
 		DownTotal: snap.DownloadTotal,
-		Memory:    snap.Memory,
+		Memory:    mem,
 	}
 	b, _ := json.Marshal(dto)
 	return string(b)
@@ -1113,6 +1137,7 @@ func (m *coreManager) getLogsJSON(limit int) string {
 
 func (m *coreManager) forceGC() {
 	runtime.GC()
+	debug.FreeOSMemory()
 }
 
 func (m *coreManager) version() string {
